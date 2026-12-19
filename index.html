@@ -221,12 +221,12 @@
   </section>
 
   <script>
-    if ("serviceWorker" in navigator) {
+/*    if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
       });
     }
-
+*/
     const params = new URLSearchParams(location.search);
     const rearMode = params.get("mode") === "rear";
 
