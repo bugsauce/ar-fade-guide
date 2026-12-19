@@ -33,6 +33,7 @@
       display: none;
       opacity: 0.55;
       z-index: 5;
+      transform-origin: center center;
     }
     #status {
       position: fixed;
@@ -44,12 +45,21 @@
       font-size: 12px;
       z-index: 10;
     }
+    #showHudBtn {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      display: none;
+      z-index: 11;
+    }
     #controls {
       position: fixed;
       left: 10px;
       right: 10px;
       bottom: 10px;
-      background: rgba(15, 18, 26, 0.9);
+      max-height: 56vh;
+      overflow-y: auto;
+      background: rgba(15, 18, 26, 0.92);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 14px;
@@ -104,6 +114,7 @@
   </div>
 
   <div id="status">Loading camera &amp; MediaPipe…</div>
+  <button type="button" id="showHudBtn">Show Controls</button>
 
   <div id="controls">
     <div class="row-full">
@@ -140,259 +151,9 @@
       <label><span>Line Opacity</span><span id="opVal">0.85</span></label>
       <input id="opacity" type="range" min="0.2" max="1.0" step="0.05" value="0.85" />
     </div>
-
-    <div class="row-full" id="stencilSliders" style="display:none;">
-      <div class="control" style="flex:1;">
-        <label><span>Stencil Y %</span><span id="stYVal">0</span></label>
-        <input id="stencilY" type="range" min="-25" max="25" step="1" value="0" />
-      </div>
-      <div class="control" style="flex:1;">
-        <label><span>Stencil Scale</span><span id="stSVal">1.00</span></label>
-        <input id="stencilScale" type="range" min="0.6" max="1.6" step="0.02" value="1.0" />
-      </div>
+    <div class="control">
+      <label><span>Overlay X</span><span id="oxVal">0.00</span></label>
+      <input id="overlayX" type="range" min="-0.35" max="0.35" step="0.01" value="0.00" />
     </div>
-
-    <div class="legend">
-      <span class="dot-1">● #1 (3 mm)</span>
-      <span class="dot-2">● #2 (6 mm)</span>
-      <span class="dot-3">● #3 (10 mm)</span>
-    </div>
-  </div>
-
-  <script type="module">
-    import * as THREE from "three";
-    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-
-    const params = new URLSearchParams(location.search);
-    const rearMode = params.get("mode") === "rear";
-
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("overlay");
-    const statusEl = document.getElementById("status");
-
-    const baseInput = document.getElementById("baseHeight");
-    const spacingInput = document.getElementById("bandSpacing");
-    const widthInput = document.getElementById("headWidth");
-    const depthInput = document.getElementById("headDepth");
-    const dipInput = document.getElementById("arcDip");
-    const opacityInput = document.getElementById("opacity");
-
-    const mirrorBtn = document.getElementById("toggleMirror");
-    const rot180Btn = document.getElementById("toggleRot180");
-    const stencilBtn = document.getElementById("toggleStencil");
-    const stencilFile = document.getElementById("stencilFile");
-    const stencilImg = document.getElementById("backStencil");
-    const stencilSliders = document.getElementById("stencilSliders");
-    const stencilY = document.getElementById("stencilY");
-    const stencilScale = document.getElementById("stencilScale");
-
-    let mirrorX = params.has("mirror") ? params.get("mirror") === "1" : !rearMode;
-    let rot180 = params.get("rot") === "180";
-    let stencilOn = false;
-
-    function syncVideoTransform() {
-      const sx = mirrorX ? -1 : 1;
-      const sy = rot180 ? -1 : 1;
-      const t = `scale(${sx}, ${sy})`;
-      video.style.transform = t;
-      canvas.style.transform = t;
-      mirrorBtn.classList.toggle("active", mirrorX);
-      rot180Btn.classList.toggle("active", rot180);
-    }
-
-    mirrorBtn.addEventListener("click", () => { mirrorX = !mirrorX; syncVideoTransform(); });
-    rot180Btn.addEventListener("click", () => { rot180 = !rot180; syncVideoTransform(); });
-    syncVideoTransform();
-
-    stencilFile.addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (file) {
-        stencilImg.src = URL.createObjectURL(file);
-        if (!stencilOn) stencilBtn.click();
-      }
-    });
-
-    stencilBtn.addEventListener("click", () => {
-      stencilOn = !stencilOn;
-      stencilImg.style.display = stencilOn ? "block" : "none";
-      stencilSliders.style.display = stencilOn ? "flex" : "none";
-      stencilBtn.classList.toggle("active", stencilOn);
-      stencilBtn.textContent = `Back Guide: ${stencilOn ? "ON" : "OFF"}`;
-    });
-
-    function syncStencil() {
-      document.getElementById("stYVal").textContent = stencilY.value;
-      document.getElementById("stSVal").textContent = parseFloat(stencilScale.value).toFixed(2);
-      stencilImg.style.transform = `translateY(${stencilY.value}%) scale(${stencilScale.value})`;
-    }
-    stencilY.addEventListener("input", syncStencil);
-    stencilScale.addEventListener("input", syncStencil);
-    syncStencil();
-
-    // Presets
-    const PRESETS = {
-      low:  { base: -0.05, spacing: 0.045, dip: 0.040 },
-      mid:  { base:  0.02, spacing: 0.060, dip: 0.030 },
-      high: { base:  0.08, spacing: 0.070, dip: 0.015 }
-    };
-    document.querySelectorAll("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = PRESETS[btn.dataset.preset];
-        baseInput.value = p.base;
-        spacingInput.value = p.spacing;
-        dipInput.value = p.dip;
-        document.querySelectorAll("[data-preset]").forEach(b => b.classList.toggle("active", b === btn));
-        updateGeometry();
-      });
-    });
-
-    // Three.js setup
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 10);
-    camera.position.set(0, 0, 1);
-
-    const headGroup = new THREE.Group();
-    scene.add(headGroup);
-
-    const domeGeo = new THREE.SphereGeometry(0.145, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.65);
-    const domeMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, wireframe: true, transparent: true, opacity: 0.14 });
-    const dome = new THREE.Mesh(domeGeo, domeMat);
-    dome.position.set(0, 0.03, -0.02);
-    headGroup.add(dome);
-
-    function buildDipBand(color, yOffset, dipAmount, opacity) {
-      const pts = [];
-      const segments = 64;
-      const radius = 0.148;
-      for (let i = 0; i < segments; i++) {
-        const theta = (i / segments) * Math.PI * 2;
-        const x = Math.cos(theta) * radius;
-        const z = Math.sin(theta) * radius;
-        // Dip downward around ears (|cos(theta)| ~ 1) and nape (z < 0)
-        const earFactor = Math.pow(Math.abs(Math.cos(theta)), 1.5);
-        const napeFactor = Math.max(0, -Math.sin(theta));
-        const y = yOffset - dipAmount * (0.65 * earFactor + 0.55 * napeFactor);
-        pts.push(new THREE.Vector3(x, y, z));
-      }
-      const curve = new THREE.CatmullRomCurve3(pts, true);
-      const geo = new THREE.TubeGeometry(curve, 72, 0.0042, 8, true);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
-      return new THREE.Mesh(geo, mat);
-    }
-
-    let bands = [];
-
-    function updateGeometry() {
-      const base = parseFloat(baseInput.value);
-      const spacing = parseFloat(spacingInput.value);
-      const widthX = parseFloat(widthInput.value);
-      const depthZ = parseFloat(depthInput.value);
-      const dip = parseFloat(dipInput.value);
-      const op = parseFloat(opacityInput.value);
-
-      document.getElementById("baseVal").textContent = base.toFixed(2);
-      document.getElementById("bandVal").textContent = spacing.toFixed(3);
-      document.getElementById("widthVal").textContent = widthX.toFixed(2);
-      document.getElementById("depthVal").textContent = depthZ.toFixed(2);
-      document.getElementById("dipVal").textContent = dip.toFixed(3);
-      document.getElementById("opVal").textContent = op.toFixed(2);
-
-      bands.forEach((m) => { headGroup.remove(m); m.geometry.dispose(); m.material.dispose(); });
-      bands = [
-        buildDipBand(0xff4d4f, base, dip, op),
-        buildDipBand(0xfacc15, base + spacing, dip * 0.8, op),
-        buildDipBand(0x22c55e, base + spacing * 2, dip * 0.6, op)
-      ];
-      headGroup.add(...bands);
-
-      dome.scale.set(widthX, 1.0, depthZ);
-      bands.forEach((b) => b.scale.set(widthX, 1.0, depthZ));
-    }
-
-    [baseInput, spacingInput, widthInput, depthInput, dipInput, opacityInput]
-      .forEach((el) => el.addEventListener("input", updateGeometry));
-    updateGeometry();
-
-    window.addEventListener("resize", () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    async function init() {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: rearMode ? { ideal: "environment" } : "user",
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
-      video.srcObject = stream;
-      await video.play();
-
-      if (rearMode) {
-        statusEl.textContent = "Rear mode — use Back Guide PNG or sliders";
-        headGroup.visible = false;
-        (function rearLoop() {
-          renderer.render(scene, camera);
-          requestAnimationFrame(rearLoop);
-        })();
-        return;
-      }
-
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
-      const faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-          delegate: "GPU"
-        },
-        outputFacialTransformationMatrixes: true,
-        runningMode: "VIDEO",
-        numFaces: 1
-      });
-
-      statusEl.textContent = "Tracking active — turn head slowly to test";
-
-      let lastTime = -1;
-      function loop(now) {
-        if (video.readyState >= 2 && now !== lastTime) {
-          lastTime = now;
-          const res = faceLandmarker.detectForVideo(video, now);
-          const matrixData = res.facialTransformationMatrixes?.[0]?.data;
-          const landmarks = res.faceLandmarks?.[0];
-
-          if (matrixData && landmarks) {
-            const m = new THREE.Matrix4().fromArray(matrixData);
-            const pos = new THREE.Vector3();
-            const quat = new THREE.Quaternion();
-            const scl = new THREE.Vector3();
-            m.decompose(pos, quat, scl);
-
-            const anchor = landmarks[168];
-            const x = (anchor.x - 0.5) * 0.9;
-            const y = -(anchor.y - 0.5) * 0.7;
-
-            headGroup.visible = true;
-            headGroup.position.set(x, y + 0.08, -0.35);
-            headGroup.quaternion.copy(quat);
-          } else {
-            headGroup.visible = false;
-          }
-        }
-        renderer.render(scene, camera);
-        requestAnimationFrame(loop);
-      }
-      requestAnimationFrame(loop);
-    }
-
-    init().catch((err) => { statusEl.textContent = "Error: " + err.message; });
-  </script>
-</body>
-</html>
+    <div class="control">
+      <label><span>Overlay
