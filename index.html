@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Browser-based AR and 2D fade haircut guide with live camera controls, rear stencil alignment, and optional 3D head tracking." />
+  <meta name="theme-color" content="#0b0d12" />
   <title>AR Fade Guide</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://storage.googleapis.com" crossorigin />
-  <meta name="theme-color" content="#0b0d12" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background: #0b0d12;
-      color: #f4f6fb;
+      color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       overflow: hidden;
       height: 100vh;
@@ -43,11 +44,11 @@
       border-top: 3px solid;
       border-radius: 50%;
       height: 22px;
-      opacity: 0.8;
+      opacity: 0.85;
     }
-    #b1 { border-color: #ff4d4f; top: 44%; }
-    #b2 { border-color: #facc15; top: 38%; }
-    #b3 { border-color: #22c55e; top: 32%; }
+    #b1 { border-color: #ff6b6b; top: 44%; }
+    #b2 { border-color: #fde047; top: 38%; }
+    #b3 { border-color: #4ade80; top: 32%; }
     #backStencil {
       position: absolute;
       inset: 0;
@@ -64,7 +65,9 @@
       position: fixed;
       top: 12px;
       left: 12px;
-      background: rgba(15, 18, 26, 0.88);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
       padding: 6px 10px;
       border-radius: 8px;
       font-size: 12px;
@@ -84,63 +87,65 @@
       bottom: 10px;
       max-height: 54vh;
       overflow-y: auto;
-      background: rgba(15, 18, 26, 0.92);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #0f172a;
+      border: 1px solid #475569;
       border-radius: 14px;
       padding: 10px 12px;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px 12px;
       z-index: 10;
-      font-size: 11px;
+      font-size: 12px;
     }
     .row-full { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .control { display: flex; flex-direction: column; gap: 3px; }
-    .control label { display: flex; justify-content: space-between; opacity: 0.9; }
+    .control label { display: flex; justify-content: space-between; color: #e2e8f0; }
     input[type="range"] { width: 100%; accent-color: #38bdf8; }
     button, .file-btn {
       background: #1e293b;
       color: #f8fafc;
-      border: 1px solid rgba(255,255,255,0.16);
+      border: 1px solid #64748b;
       border-radius: 8px;
       padding: 6px 10px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    button.primary { background: #0284c7; border-color: #38bdf8; }
-    button.active { background: #0284c7; border-color: #38bdf8; }
+    button.primary, button.active {
+      background: #0369a1;
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
     .file-btn input { display: none; }
     .legend {
       grid-column: 1 / -1;
       display: flex;
       justify-content: space-around;
-      padding-top: 4px;
-      border-top: 1px solid rgba(255,255,255,0.08);
+      padding-top: 6px;
+      border-top: 1px solid #334155;
       font-weight: 600;
     }
-    .dot-1 { color: #ff4d4f; }
-    .dot-2 { color: #facc15; }
-    .dot-3 { color: #22c55e; }
+    .dot-1 { color: #ff6b6b; }
+    .dot-2 { color: #fde047; }
+    .dot-3 { color: #4ade80; }
   </style>
 </head>
 <body>
-  <div id="stage">
+  <main id="stage" aria-label="Live camera fade guide">
     <video id="video" playsinline autoplay muted></video>
-    <canvas id="overlay"></canvas>
-    <div id="guide2d">
+    <canvas id="overlay" aria-hidden="true"></canvas>
+    <div id="guide2d" aria-hidden="true">
       <div id="b1" class="band2d"></div>
       <div id="b2" class="band2d"></div>
       <div id="b3" class="band2d"></div>
     </div>
     <img id="backStencil" alt="Static back-of-head fade guide" />
-  </div>
+  </main>
 
-  <div id="status">Camera ready — tap Start 3D AR when needed</div>
+  <div id="status" role="status" aria-live="polite">Camera ready — tap Start 3D AR when needed</div>
   <button type="button" id="showHudBtn">Show Controls</button>
 
-  <div id="controls">
+  <section id="controls" aria-label="Fade overlay controls">
     <div class="row-full">
       <button type="button" id="startArBtn" class="primary">Start 3D AR</button>
       <button type="button" data-preset="low">Low Fade</button>
@@ -149,53 +154,56 @@
       <button type="button" id="toggleMirror" class="active">Mirror X</button>
       <button type="button" id="toggleRot180">Rotate 180°</button>
       <button type="button" id="toggleStencil">Back Guide: OFF</button>
-      <label class="file-btn">Load PNG<input id="stencilFile" type="file" accept="image/*" /></label>
+      <label class="file-btn" for="stencilFile">
+        Load PNG
+        <input id="stencilFile" type="file" accept="image/*" aria-label="Load back-of-head guide PNG" />
+      </label>
     </div>
 
     <div class="control">
-      <label><span>Base Height (#1)</span><span id="baseVal">0.02</span></label>
+      <label for="baseHeight"><span>Base Height (#1)</span><span id="baseVal">0.02</span></label>
       <input id="baseHeight" type="range" min="-0.15" max="0.18" step="0.01" value="0.02" />
     </div>
     <div class="control">
-      <label><span>Band Spacing</span><span id="bandVal">0.060</span></label>
+      <label for="bandSpacing"><span>Band Spacing</span><span id="bandVal">0.060</span></label>
       <input id="bandSpacing" type="range" min="0.03" max="0.12" step="0.005" value="0.06" />
     </div>
     <div class="control">
-      <label><span>Head Width (X)</span><span id="widthVal">1.00</span></label>
+      <label for="headWidth"><span>Head Width (X)</span><span id="widthVal">1.00</span></label>
       <input id="headWidth" type="range" min="0.75" max="1.35" step="0.01" value="1.0" />
     </div>
     <div class="control">
-      <label><span>Head Depth (Z)</span><span id="depthVal">1.25</span></label>
+      <label for="headDepth"><span>Head Depth (Z)</span><span id="depthVal">1.25</span></label>
       <input id="headDepth" type="range" min="0.80" max="1.65" step="0.02" value="1.25" />
     </div>
     <div class="control">
-      <label><span>Ear/Nape Arc Dip</span><span id="dipVal">0.030</span></label>
+      <label for="arcDip"><span>Ear/Nape Arc Dip</span><span id="dipVal">0.030</span></label>
       <input id="arcDip" type="range" min="0.00" max="0.08" step="0.005" value="0.03" />
     </div>
     <div class="control">
-      <label><span>Line Opacity</span><span id="opVal">0.85</span></label>
+      <label for="opacity"><span>Line Opacity</span><span id="opVal">0.85</span></label>
       <input id="opacity" type="range" min="0.2" max="1.0" step="0.05" value="0.85" />
     </div>
     <div class="control">
-      <label><span>Overlay X</span><span id="oxVal">0.00</span></label>
+      <label for="overlayX"><span>Overlay X</span><span id="oxVal">0.00</span></label>
       <input id="overlayX" type="range" min="-0.35" max="0.35" step="0.01" value="0.00" />
     </div>
     <div class="control">
-      <label><span>Overlay Y</span><span id="oyVal">0.08</span></label>
+      <label for="overlayY"><span>Overlay Y</span><span id="oyVal">0.08</span></label>
       <input id="overlayY" type="range" min="-0.35" max="0.35" step="0.01" value="0.08" />
     </div>
 
     <div class="row-full" id="stencilSliders" style="display:none;">
       <div class="control" style="flex:1;">
-        <label><span>Stencil X %</span><span id="stXVal">0</span></label>
+        <label for="stencilX"><span>Stencil X %</span><span id="stXVal">0</span></label>
         <input id="stencilX" type="range" min="-25" max="25" step="1" value="0" />
       </div>
       <div class="control" style="flex:1;">
-        <label><span>Stencil Y %</span><span id="stYVal">0</span></label>
+        <label for="stencilY"><span>Stencil Y %</span><span id="stYVal">0</span></label>
         <input id="stencilY" type="range" min="-25" max="25" step="1" value="0" />
       </div>
       <div class="control" style="flex:1;">
-        <label><span>Stencil Scale</span><span id="stSVal">1.00</span></label>
+        <label for="stencilScale"><span>Stencil Scale</span><span id="stSVal">1.00</span></label>
         <input id="stencilScale" type="range" min="0.6" max="1.6" step="0.02" value="1.0" />
       </div>
     </div>
@@ -205,12 +213,12 @@
       <button type="button" id="toggleHud">Hide Controls</button>
     </div>
 
-    <div class="legend">
+    <div class="legend" aria-label="Guard legend">
       <span class="dot-1">● #1 (3 mm)</span>
       <span class="dot-2">● #2 (6 mm)</span>
       <span class="dot-3">● #3 (10 mm)</span>
     </div>
-  </div>
+  </section>
 
   <script>
     if ("serviceWorker" in navigator) {
@@ -456,9 +464,9 @@
 
           bands.forEach((m) => { headGroup.remove(m); m.geometry.dispose(); m.material.dispose(); });
           bands = [
-            buildDipBand(0xff4d4f, base, dip, op),
-            buildDipBand(0xfacc15, base + spacing, dip * 0.8, op),
-            buildDipBand(0x22c55e, base + spacing * 2, dip * 0.6, op)
+            buildDipBand(0xff6b6b, base, dip, op),
+            buildDipBand(0xfde047, base + spacing, dip * 0.8, op),
+            buildDipBand(0x4ade80, base + spacing * 2, dip * 0.6, op)
           ];
           headGroup.add(...bands);
           dome.scale.set(widthX, 1.0, depthZ);
@@ -496,20 +504,4 @@
             baseOptions: {
               modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
               delegate: "CPU"
-            },
-            outputFacialTransformationMatrixes: true,
-            runningMode: "VIDEO",
-            numFaces: 1
-          });
-        }
-
-        guide2d.style.display = "none";
-        startArBtn.textContent = "3D AR Active";
-        statusEl.textContent = "3D tracking active";
-
-        let lastTime = -1;
-        function loop(now) {
-          if (video.readyState >= 2 && now !== lastTime) {
-            lastTime = now;
-            const res = faceLandmarker.detectForVideo(video, now);
-            const matr
+            
