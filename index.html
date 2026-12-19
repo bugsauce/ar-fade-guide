@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>AR Fade Guide</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://storage.googleapis.com" crossorigin />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -113,7 +115,7 @@
     <img id="backStencil" alt="Static back-of-head fade guide" />
   </div>
 
-  <div id="status">Loading camera &amp; MediaPipe…</div>
+  <div id="status">Starting camera…</div>
   <button type="button" id="showHudBtn">Show Controls</button>
 
   <div id="controls">
@@ -156,4 +158,144 @@
       <input id="overlayX" type="range" min="-0.35" max="0.35" step="0.01" value="0.00" />
     </div>
     <div class="control">
-      <label><span>Overlay
+      <label><span>Overlay Y</span><span id="oyVal">0.08</span></label>
+      <input id="overlayY" type="range" min="-0.35" max="0.35" step="0.01" value="0.08" />
+    </div>
+
+    <div class="row-full" id="stencilSliders" style="display:none;">
+      <div class="control" style="flex:1;">
+        <label><span>Stencil X %</span><span id="stXVal">0</span></label>
+        <input id="stencilX" type="range" min="-25" max="25" step="1" value="0" />
+      </div>
+      <div class="control" style="flex:1;">
+        <label><span>Stencil Y %</span><span id="stYVal">0</span></label>
+        <input id="stencilY" type="range" min="-25" max="25" step="1" value="0" />
+      </div>
+      <div class="control" style="flex:1;">
+        <label><span>Stencil Scale</span><span id="stSVal">1.00</span></label>
+        <input id="stencilScale" type="range" min="0.6" max="1.6" step="0.02" value="1.0" />
+      </div>
+    </div>
+
+    <div class="row-full">
+      <button type="button" id="resetPos">Reset Position</button>
+      <button type="button" id="toggleHud">Hide Controls</button>
+    </div>
+
+    <div class="legend">
+      <span class="dot-1">● #1 (3 mm)</span>
+      <span class="dot-2">● #2 (6 mm)</span>
+      <span class="dot-3">● #3 (10 mm)</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+
+    const params = new URLSearchParams(location.search);
+    const rearMode = params.get("mode") === "rear";
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("overlay");
+    const statusEl = document.getElementById("status");
+    const controlsEl = document.getElementById("controls");
+    const showHudBtn = document.getElementById("showHudBtn");
+    const toggleHudBtn = document.getElementById("toggleHud");
+    const resetPosBtn = document.getElementById("resetPos");
+
+    const baseInput = document.getElementById("baseHeight");
+    const spacingInput = document.getElementById("bandSpacing");
+    const widthInput = document.getElementById("headWidth");
+    const depthInput = document.getElementById("headDepth");
+    const dipInput = document.getElementById("arcDip");
+    const opacityInput = document.getElementById("opacity");
+    const overlayXInput = document.getElementById("overlayX");
+    const overlayYInput = document.getElementById("overlayY");
+
+    const mirrorBtn = document.getElementById("toggleMirror");
+    const rot180Btn = document.getElementById("toggleRot180");
+    const stencilBtn = document.getElementById("toggleStencil");
+    const stencilFile = document.getElementById("stencilFile");
+    const stencilImg = document.getElementById("backStencil");
+    const stencilSliders = document.getElementById("stencilSliders");
+    const stencilX = document.getElementById("stencilX");
+    const stencilY = document.getElementById("stencilY");
+    const stencilScale = document.getElementById("stencilScale");
+
+    let mirrorX = params.has("mirror") ? params.get("mirror") === "1" : !rearMode;
+    let rot180 = params.get("rot") === "180";
+    let stencilOn = false;
+    let overlayOffsetX = 0.0;
+    let overlayOffsetY = 0.08;
+
+    function setHudHidden(hidden) {
+      controlsEl.style.display = hidden ? "none" : "grid";
+      showHudBtn.style.display = hidden ? "inline-block" : "none";
+    }
+    toggleHudBtn.addEventListener("click", () => setHudHidden(true));
+    showHudBtn.addEventListener("click", () => setHudHidden(false));
+
+    function syncVideoTransform() {
+      const sx = mirrorX ? -1 : 1;
+      const sy = rot180 ? -1 : 1;
+      const t = `scale(${sx}, ${sy})`;
+      video.style.transform = t;
+      canvas.style.transform = t;
+      mirrorBtn.classList.toggle("active", mirrorX);
+      rot180Btn.classList.toggle("active", rot180);
+    }
+    mirrorBtn.addEventListener("click", () => { mirrorX = !mirrorX; syncVideoTransform(); });
+    rot180Btn.addEventListener("click", () => { rot180 = !rot180; syncVideoTransform(); });
+    syncVideoTransform();
+
+    stencilFile.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        stencilImg.src = URL.createObjectURL(file);
+        if (!stencilOn) stencilBtn.click();
+      }
+    });
+
+    stencilBtn.addEventListener("click", () => {
+      stencilOn = !stencilOn;
+      stencilImg.style.display = stencilOn ? "block" : "none";
+      stencilSliders.style.display = stencilOn ? "flex" : "none";
+      stencilBtn.classList.toggle("active", stencilOn);
+      stencilBtn.textContent = `Back Guide: ${stencilOn ? "ON" : "OFF"}`;
+    });
+
+    function syncStencil() {
+      document.getElementById("stXVal").textContent = stencilX.value;
+      document.getElementById("stYVal").textContent = stencilY.value;
+      document.getElementById("stSVal").textContent = parseFloat(stencilScale.value).toFixed(2);
+      stencilImg.style.transform =
+        `translate(${stencilX.value}%, ${stencilY.value}%) scale(${stencilScale.value})`;
+    }
+    [stencilX, stencilY, stencilScale].forEach((el) => el.addEventListener("input", syncStencil));
+    syncStencil();
+
+    function syncOverlayOffsets() {
+      overlayOffsetX = parseFloat(overlayXInput.value);
+      overlayOffsetY = parseFloat(overlayYInput.value);
+      document.getElementById("oxVal").textContent = overlayOffsetX.toFixed(2);
+      document.getElementById("oyVal").textContent = overlayOffsetY.toFixed(2);
+    }
+    [overlayXInput, overlayYInput].forEach((el) => el.addEventListener("input", syncOverlayOffsets));
+    syncOverlayOffsets();
+
+    resetPosBtn.addEventListener("click", () => {
+      overlayXInput.value = "0.00";
+      overlayYInput.value = "0.08";
+      stencilX.value = "0";
+      stencilY.value = "0";
+      stencilScale.value = "1.0";
+      syncOverlayOffsets();
+      syncStencil();
+    });
+
+    const PRESETS = {
+      low:  { base: -0.05, spacing: 0.045, dip: 0.040 },
+      mid:  { base:  0.02, spacing: 0.060, dip: 0.030 },
+      high: { base:  0.08, spacing: 0.070, dip: 0.015 }
+    };
+    document.querySelectorAll("[data-preset]").forEach((
