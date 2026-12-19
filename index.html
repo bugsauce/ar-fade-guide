@@ -2,506 +2,747 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Browser-based AR and 2D fade haircut guide with live camera controls, rear stencil alignment, and optional 3D head tracking." />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0d12" />
+  <meta name="color-scheme" content="dark" />
   <title>AR Fade Guide</title>
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="preconnect" href="https://storage.googleapis.com" crossorigin />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0b0d12; color: #f8fafc; overflow: hidden; }
     body {
-      background: #0b0d12;
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+      font-size: 14px;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    /* ---------- camera stage ---------- */
+    #stage {
+      position: fixed; inset: 0;
       overflow: hidden;
-      height: 100vh;
-      width: 100vw;
+      background: #000;
+      touch-action: none;           /* we handle drag + pinch ourselves */
+      user-select: none; -webkit-user-select: none;
     }
-    #stage { position: relative; width: 100%; height: 100%; }
-    video, #overlay {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform-origin: center center;
-    }
-    #guide2d {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      z-index: 4;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-    }
-    .band2d {
-      position: absolute;
-      width: 68vw;
-      max-width: 340px;
-      border-top: 3px solid;
-      border-radius: 50%;
-      height: 22px;
-      opacity: 0.85;
-    }
-    #b1 { border-color: #ff6b6b; top: 44%; }
-    #b2 { border-color: #fde047; top: 38%; }
-    #b3 { border-color: #4ade80; top: 32%; }
-    #backStencil {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      pointer-events: none;
-      display: none;
-      opacity: 0.55;
-      z-index: 5;
-      transform-origin: center center;
-    }
+    #viewport { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+    #video, #overlay, #stencil { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #video { object-fit: cover; transform-origin: center center; background: #000; }
+    #overlay { pointer-events: none; }
+    #stencil { object-fit: contain; opacity: 0.6; pointer-events: none; transform-origin: center center; }
+    #stencil[hidden] { display: none; }
+
+    /* ---------- status pill ---------- */
     #status {
-      position: fixed;
-      top: 12px;
-      left: 12px;
-      background: #0f172a;
-      color: #f8fafc;
-      border: 1px solid #475569;
-      padding: 6px 10px;
-      border-radius: 8px;
-      font-size: 12px;
-      z-index: 10;
-    }
-    #showHudBtn {
-      position: fixed;
-      top: 12px;
-      right: 12px;
-      display: none;
-      z-index: 11;
-    }
-    #controls {
-      position: fixed;
+      position: fixed; z-index: 10;
+      top: calc(env(safe-area-inset-top) + 10px);
       left: 10px;
+      max-width: calc(100% - 130px);
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: rgba(8, 11, 17, 0.9);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 13px; line-height: 1.3; font-weight: 600;
+    }
+    #status.error { border-color: #f87171; }
+    #retryBtn { min-height: 32px; padding: 4px 12px; }
+
+    #hudShow {
+      position: fixed; z-index: 11;
+      top: calc(env(safe-area-inset-top) + 10px);
       right: 10px;
-      bottom: 10px;
-      max-height: 54vh;
-      overflow-y: auto;
-      background: #0f172a;
-      border: 1px solid #475569;
-      border-radius: 14px;
-      padding: 10px 12px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px 12px;
-      z-index: 10;
-      font-size: 12px;
     }
-    .row-full { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .control { display: flex; flex-direction: column; gap: 3px; }
-    .control label { display: flex; justify-content: space-between; color: #e2e8f0; }
-    input[type="range"] { width: 100%; accent-color: #38bdf8; }
-    button, .file-btn {
+    #hudShow[hidden] { display: none; }
+
+    /* ---------- control panel ---------- */
+    #controls {
+      position: fixed; z-index: 10;
+      left: 10px; right: 10px;
+      bottom: calc(env(safe-area-inset-bottom) + 10px);
+      max-height: 50dvh; max-height: 50vh;
+      overflow-y: auto; overscroll-behavior: contain;
+      background: rgba(8, 11, 17, 0.94);
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 16px;
+      padding: 12px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px;
+      touch-action: pan-y;
+    }
+    #controls[hidden] { display: none; }
+    @supports (max-height: 1dvh) { #controls { max-height: 50dvh; } }
+
+    .row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .row.sub { padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.14); }
+    .control { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .control label { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
+    .control .val { font-variant-numeric: tabular-nums; color: #bae6fd; font-weight: 700; }
+    input[type="range"] { width: 100%; height: 30px; accent-color: #38bdf8; background: transparent; }
+
+    button {
+      min-height: 40px; padding: 8px 12px;
+      font: inherit; font-size: 13px; font-weight: 700; color: #fff;
       background: #1e293b;
-      color: #f8fafc;
-      border: 1px solid #64748b;
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 11px;
-      font-weight: 600;
+      border: 1px solid #94a3b8;
+      border-radius: 10px;
       cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
     }
-    button.primary, button.active {
-      background: #0369a1;
-      border-color: #7dd3fc;
-      color: #ffffff;
-    }
-    .file-btn input { display: none; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.primary, button[aria-pressed="true"] { background: #0369a1; border-color: #7dd3fc; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
     .legend {
-      grid-column: 1 / -1;
-      display: flex;
-      justify-content: space-around;
-      padding-top: 6px;
-      border-top: 1px solid #334155;
-      font-weight: 600;
+      grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.14);
+      font-weight: 700; font-size: 13px;
     }
-    .dot-1 { color: #ff6b6b; }
-    .dot-2 { color: #fde047; }
-    .dot-3 { color: #4ade80; }
+    .legend span::before { content: ""; display: inline-block; width: 22px; height: 5px; border-radius: 3px; background: currentColor; vertical-align: middle; margin-right: 6px; }
+    .c1 { color: #ff6b6d; } .c2 { color: #facc15; } .c3 { color: #4ade80; }
+    .hint { grid-column: 1 / -1; font-size: 12px; color: #cbd5e1; line-height: 1.35; }
+
+    @media (min-width: 640px) {
+      #controls { left: 50%; right: auto; width: 560px; transform: translateX(-50%); }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
   </style>
 </head>
 <body>
-  <main id="stage" aria-label="Live camera fade guide">
-    <video id="video" playsinline autoplay muted></video>
-    <canvas id="overlay" aria-hidden="true"></canvas>
-    <div id="guide2d" aria-hidden="true">
-      <div id="b1" class="band2d"></div>
-      <div id="b2" class="band2d"></div>
-      <div id="b3" class="band2d"></div>
+  <main id="stage" aria-label="Camera view with fade guide lines">
+    <div id="viewport">
+      <video id="video" playsinline autoplay muted></video>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <img id="stencil" alt="Back-of-head fade guide reference" hidden />
     </div>
-    <img id="backStencil" alt="Static back-of-head fade guide" />
   </main>
 
-  <div id="status" role="status" aria-live="polite">Camera ready — tap Start 3D AR when needed</div>
-  <button type="button" id="showHudBtn">Show Controls</button>
+  <div id="status" role="status" aria-live="polite">
+    <span id="statusText">Starting camera…</span>
+    <button type="button" id="retryBtn" hidden>Retry camera</button>
+  </div>
+  <button type="button" id="hudShow" hidden>Show controls</button>
 
-  <section id="controls" aria-label="Fade overlay controls">
-    <div class="row-full">
-      <button type="button" id="startArBtn" class="primary">Start 3D AR</button>
-      <button type="button" data-preset="low">Low Fade</button>
-      <button type="button" data-preset="mid" class="active">Mid Fade</button>
-      <button type="button" data-preset="high">High Fade</button>
-      <button type="button" id="toggleMirror" class="active">Mirror X</button>
-      <button type="button" id="toggleRot180">Rotate 180°</button>
-      <button type="button" id="toggleStencil">Back Guide: OFF</button>
-      <label class="file-btn" for="stencilFile">
-        Load PNG
-        <input id="stencilFile" type="file" accept="image/*" aria-label="Load back-of-head guide PNG" />
-      </label>
+  <section id="controls" aria-label="Fade guide controls">
+    <div class="row">
+      <button type="button" id="arBtn" class="primary" aria-pressed="false">Start 3D AR</button>
+      <button type="button" id="camBtn">Use rear camera</button>
+      <button type="button" id="mirrorBtn" aria-pressed="false">Mirror X</button>
+      <button type="button" id="rotBtn" aria-pressed="false">Rotate 180°</button>
     </div>
 
-    <div class="control">
-      <label for="baseHeight"><span>Base Height (#1)</span><span id="baseVal">0.02</span></label>
-      <input id="baseHeight" type="range" min="-0.15" max="0.18" step="0.01" value="0.02" />
-    </div>
-    <div class="control">
-      <label for="bandSpacing"><span>Band Spacing</span><span id="bandVal">0.060</span></label>
-      <input id="bandSpacing" type="range" min="0.03" max="0.12" step="0.005" value="0.06" />
-    </div>
-    <div class="control">
-      <label for="headWidth"><span>Head Width (X)</span><span id="widthVal">1.00</span></label>
-      <input id="headWidth" type="range" min="0.75" max="1.35" step="0.01" value="1.0" />
-    </div>
-    <div class="control">
-      <label for="headDepth"><span>Head Depth (Z)</span><span id="depthVal">1.25</span></label>
-      <input id="headDepth" type="range" min="0.80" max="1.65" step="0.02" value="1.25" />
-    </div>
-    <div class="control">
-      <label for="arcDip"><span>Ear/Nape Arc Dip</span><span id="dipVal">0.030</span></label>
-      <input id="arcDip" type="range" min="0.00" max="0.08" step="0.005" value="0.03" />
-    </div>
-    <div class="control">
-      <label for="opacity"><span>Line Opacity</span><span id="opVal">0.85</span></label>
-      <input id="opacity" type="range" min="0.2" max="1.0" step="0.05" value="0.85" />
-    </div>
-    <div class="control">
-      <label for="overlayX"><span>Overlay X</span><span id="oxVal">0.00</span></label>
-      <input id="overlayX" type="range" min="-0.35" max="0.35" step="0.01" value="0.00" />
-    </div>
-    <div class="control">
-      <label for="overlayY"><span>Overlay Y</span><span id="oyVal">0.08</span></label>
-      <input id="overlayY" type="range" min="-0.35" max="0.35" step="0.01" value="0.08" />
+    <div class="row" role="group" aria-label="Fade presets">
+      <button type="button" data-preset="low" aria-pressed="false">Low Fade</button>
+      <button type="button" data-preset="mid" aria-pressed="false">Mid Fade</button>
+      <button type="button" data-preset="high" aria-pressed="false">High Fade</button>
     </div>
 
-    <div class="row-full" id="stencilSliders" style="display:none;">
-      <div class="control" style="flex:1;">
-        <label for="stencilX"><span>Stencil X %</span><span id="stXVal">0</span></label>
-        <input id="stencilX" type="range" min="-25" max="25" step="1" value="0" />
-      </div>
-      <div class="control" style="flex:1;">
-        <label for="stencilY"><span>Stencil Y %</span><span id="stYVal">0</span></label>
-        <input id="stencilY" type="range" min="-25" max="25" step="1" value="0" />
-      </div>
-      <div class="control" style="flex:1;">
-        <label for="stencilScale"><span>Stencil Scale</span><span id="stSVal">1.00</span></label>
-        <input id="stencilScale" type="range" min="0.6" max="1.6" step="0.02" value="1.0" />
-      </div>
+    <div id="sliders" class="row" style="display:contents"></div>
+
+    <div class="row sub">
+      <button type="button" id="stencilBtn" aria-pressed="false">Back Guide: OFF</button>
+      <button type="button" id="loadBtn">Load image</button>
+      <input id="stencilFile" class="sr" type="file" accept="image/*" aria-label="Load a back-of-head reference image" tabindex="-1" />
+    </div>
+    <div id="stencilBox" class="row" style="display:contents" hidden></div>
+
+    <div class="row sub">
+      <button type="button" id="resetBtn">Reset position</button>
+      <button type="button" id="hudHide">Hide controls</button>
     </div>
 
-    <div class="row-full">
-      <button type="button" id="resetPos">Reset Position</button>
-      <button type="button" id="toggleHud">Hide Controls</button>
+    <div class="legend" aria-label="Guard band legend">
+      <span class="c1">#1 · 3 mm</span>
+      <span class="c2">#2 · 6 mm</span>
+      <span class="c3">#3 · 10 mm</span>
     </div>
-
-    <div class="legend" aria-label="Guard legend">
-      <span class="dot-1">● #1 (3 mm)</span>
-      <span class="dot-2">● #2 (6 mm)</span>
-      <span class="dot-3">● #3 (10 mm)</span>
-    </div>
+    <p class="hint">Drag on the camera to move the guide. Pinch to zoom the view. Tracked mode needs the front camera and good light.</p>
   </section>
 
-  <script>
-   if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
-      });
-    }
+<script>
+"use strict";
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $("stage"), viewport = $("viewport"), video = $("video");
+  const canvas = $("overlay"), ctx = canvas.getContext("2d");
+  const stencilImg = $("stencil");
+  const statusEl = $("status"), statusText = $("statusText"), retryBtn = $("retryBtn");
+  const controlsEl = $("controls"), hudShow = $("hudShow"), hudHide = $("hudHide");
+  const arBtn = $("arBtn"), camBtn = $("camBtn"), mirrorBtn = $("mirrorBtn"), rotBtn = $("rotBtn");
+  const stencilBtn = $("stencilBtn"), loadBtn = $("loadBtn"), stencilFile = $("stencilFile");
+  const stencilBox = $("stencilBox"), resetBtn = $("resetBtn");
 
-    const params = new URLSearchParams(location.search);
-    const rearMode = params.get("mode") === "rear";
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("overlay");
-    const guide2d = document.getElementById("guide2d");
-    const statusEl = document.getElementById("status");
-    const controlsEl = document.getElementById("controls");
-    const showHudBtn = document.getElementById("showHudBtn");
-    const toggleHudBtn = document.getElementById("toggleHud");
-    const startArBtn = document.getElementById("startArBtn");
-    const resetPosBtn = document.getElementById("resetPos");
+  /* ================= settings ================= */
+  const KEY = "fadeGuide.v3";
+  const SLIDERS = [
+    { id: "base",    label: "Base height",     unit: " cm", min: -2,    max: 8,    step: 0.25, def: 2.5, dec: 2 },
+    { id: "spacing", label: "Band spacing",    unit: " cm", min: 1,     max: 4,    step: 0.1,  def: 2.0, dec: 1 },
+    { id: "width",   label: "Head width",      unit: "×",   min: 0.75,  max: 1.35, step: 0.01, def: 1.0, dec: 2 },
+    { id: "depth",   label: "Head depth",      unit: "×",   min: 0.8,   max: 1.65, step: 0.01, def: 1.0, dec: 2 },
+    { id: "dip",     label: "Ear/nape dip",    unit: " cm", min: 0,     max: 3,    step: 0.1,  def: 1.2, dec: 1 },
+    { id: "opacity", label: "Line opacity",    unit: "",    min: 0.2,   max: 1,    step: 0.05, def: 0.85, dec: 2 },
+    { id: "ox",      label: "Overlay X",       unit: "",    min: -0.35, max: 0.35, step: 0.01, def: 0,   dec: 2 },
+    { id: "oy",      label: "Overlay Y",       unit: "",    min: -0.35, max: 0.35, step: 0.01, def: 0,   dec: 2 }
+  ];
+  const STENCIL_SLIDERS = [
+    { id: "sx", label: "Guide X",     unit: " %", min: -25, max: 25,  step: 1,    def: 0, dec: 0 },
+    { id: "sy", label: "Guide Y",     unit: " %", min: -25, max: 25,  step: 1,    def: 0, dec: 0 },
+    { id: "ss", label: "Guide scale", unit: "×",  min: 0.6, max: 1.6, step: 0.02, def: 1, dec: 2 }
+  ];
+  const PRESETS = {
+    low:  { base: 0.5, spacing: 1.6, dip: 1.8 },
+    mid:  { base: 2.5, spacing: 2.0, dip: 1.2 },
+    high: { base: 4.5, spacing: 2.4, dip: 0.6 }
+  };
+  const S = { mirror: true, rot: false, rear: false, stencilOn: false, hudHidden: false };
+  [...SLIDERS, ...STENCIL_SLIDERS].forEach((s) => { S[s.id] = s.def; });
 
-    const baseInput = document.getElementById("baseHeight");
-    const spacingInput = document.getElementById("bandSpacing");
-    const widthInput = document.getElementById("headWidth");
-    const depthInput = document.getElementById("headDepth");
-    const dipInput = document.getElementById("arcDip");
-    const opacityInput = document.getElementById("opacity");
-    const overlayXInput = document.getElementById("overlayX");
-    const overlayYInput = document.getElementById("overlayY");
+  try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) {}
+  [...SLIDERS, ...STENCIL_SLIDERS].forEach((s) => {
+    const n = Number(S[s.id]);
+    S[s.id] = Number.isFinite(n) ? clamp(n, s.min, s.max) : s.def;
+  });
+  ["mirror", "rot", "rear", "stencilOn", "hudHidden"].forEach((k) => { S[k] = !!S[k]; });
 
-    const mirrorBtn = document.getElementById("toggleMirror");
-    const rot180Btn = document.getElementById("toggleRot180");
-    const stencilBtn = document.getElementById("toggleStencil");
-    const stencilFile = document.getElementById("stencilFile");
-    const stencilImg = document.getElementById("backStencil");
-    const stencilSliders = document.getElementById("stencilSliders");
-    const stencilX = document.getElementById("stencilX");
-    const stencilY = document.getElementById("stencilY");
-    const stencilScale = document.getElementById("stencilScale");
+  const q = new URLSearchParams(location.search);
+  if (q.get("mode") === "rear") { S.rear = true; S.mirror = false; }
+  if (q.has("mirror")) S.mirror = q.get("mirror") === "1";
+  if (q.get("rot") === "180") S.rot = true;
 
-    const b1 = document.getElementById("b1");
-    const b2 = document.getElementById("b2");
-    const b3 = document.getElementById("b3");
+  let saveTimer = 0;
+  const saveNow = () => { clearTimeout(saveTimer); saveTimer = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
+  const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); };
+  // don't lose the last change if the page is closed, reloaded or backgrounded right away
+  window.addEventListener("pagehide", saveNow);
+  document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
 
-    let mirrorX = params.has("mirror") ? params.get("mirror") === "1" : !rearMode;
-    let rot180 = params.get("rot") === "180";
-    let stencilOn = false;
-    let arStarted = false;
-    let overlayOffsetX = 0.0;
-    let overlayOffsetY = 0.08;
-    let onThreeUpdate = null;
+  /* ================= status ================= */
+  function setStatus(text, opts = {}) {
+    if (statusText.textContent !== text) statusText.textContent = text;
+    statusEl.classList.toggle("error", !!opts.error);
+    retryBtn.hidden = !opts.retry;
+  }
 
-    function syncVideoTransform() {
-      const sx = mirrorX ? -1 : 1;
-      const sy = rot180 ? -1 : 1;
-      const t = `scale(${sx}, ${sy})`;
-      video.style.transform = t;
-      canvas.style.transform = t;
-      mirrorBtn.classList.toggle("active", mirrorX);
-      rot180Btn.classList.toggle("active", rot180);
-    }
-    mirrorBtn.addEventListener("click", () => { mirrorX = !mirrorX; syncVideoTransform(); });
-    rot180Btn.addEventListener("click", () => { rot180 = !rot180; syncVideoTransform(); });
-    syncVideoTransform();
-
-    toggleHudBtn.addEventListener("click", () => {
-      controlsEl.style.display = "none";
-      showHudBtn.style.display = "inline-block";
+  /* ================= sliders ================= */
+  const sliderEls = {};
+  function fmt(def, v) { return v.toFixed(def.dec) + def.unit; }
+  function buildSlider(def, parent) {
+    const wrap = document.createElement("div");
+    wrap.className = "control";
+    const label = document.createElement("label");
+    label.htmlFor = "s-" + def.id;
+    const name = document.createElement("span"); name.textContent = def.label;
+    const val = document.createElement("span"); val.className = "val"; val.setAttribute("aria-hidden", "true");
+    label.append(name, val);
+    const input = document.createElement("input");
+    input.type = "range"; input.id = "s-" + def.id;
+    input.min = def.min; input.max = def.max; input.step = def.step; input.value = S[def.id];
+    wrap.append(label, input);
+    parent.appendChild(wrap);
+    sliderEls[def.id] = { def, input, val };
+    const paint = () => { const t = fmt(def, S[def.id]); val.textContent = t; input.setAttribute("aria-valuetext", t); };
+    input.addEventListener("input", () => {
+      S[def.id] = parseFloat(input.value);
+      paint(); onSettingChanged(def.id);
     });
-    showHudBtn.addEventListener("click", () => {
-      controlsEl.style.display = "grid";
-      showHudBtn.style.display = "none";
-    });
+    paint();
+  }
+  SLIDERS.forEach((d) => buildSlider(d, $("sliders")));
+  STENCIL_SLIDERS.forEach((d) => buildSlider(d, stencilBox));
 
-    stencilFile.addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (file) {
-        stencilImg.src = URL.createObjectURL(file);
-        if (!stencilOn) stencilBtn.click();
+  function setSetting(id, value) {
+    const e = sliderEls[id]; if (!e) return;
+    S[id] = clamp(value, e.def.min, e.def.max);
+    e.input.value = S[id];
+    const t = fmt(e.def, S[id]); e.val.textContent = t; e.input.setAttribute("aria-valuetext", t);
+  }
+
+  function onSettingChanged(id) {
+    if (id === "base" || id === "spacing" || id === "dip") syncPresetButtons();
+    if (id === "sx" || id === "sy" || id === "ss") applyTransforms();
+    requestDraw();
+    saveSoon();
+  }
+
+  /* ================= presets ================= */
+  const presetBtns = [...document.querySelectorAll("[data-preset]")];
+  function syncPresetButtons() {
+    presetBtns.forEach((b) => {
+      const p = PRESETS[b.dataset.preset];
+      const on = Math.abs(S.base - p.base) < 0.01 && Math.abs(S.spacing - p.spacing) < 0.01 && Math.abs(S.dip - p.dip) < 0.01;
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+  presetBtns.forEach((b) => b.addEventListener("click", () => {
+    const p = PRESETS[b.dataset.preset];
+    setSetting("base", p.base); setSetting("spacing", p.spacing); setSetting("dip", p.dip);
+    syncPresetButtons(); requestDraw(); saveSoon();
+  }));
+
+  /* ================= toggles & transforms ================= */
+  function applyTransforms() {
+    const sx = (S.mirror ? -1 : 1) * (S.rot ? -1 : 1);
+    const sy = S.rot ? -1 : 1;
+    video.style.transform = `scale(${sx}, ${sy})`;
+    stencilImg.style.transform = `translate(${S.sx}%, ${S.sy}%) scale(${S.ss})` + (S.rot ? " rotate(180deg)" : "");
+    mirrorBtn.setAttribute("aria-pressed", String(S.mirror));
+    rotBtn.setAttribute("aria-pressed", String(S.rot));
+    camBtn.textContent = S.rear ? "Use front camera" : "Use rear camera";
+    stencilBtn.setAttribute("aria-pressed", String(S.stencilOn));
+    stencilBtn.textContent = "Back Guide: " + (S.stencilOn ? "ON" : "OFF");
+    stencilImg.hidden = !S.stencilOn;
+    stencilBox.hidden = !S.stencilOn;
+    stencilBox.style.display = S.stencilOn ? "contents" : "none";
+    controlsEl.hidden = S.hudHidden;
+    hudShow.hidden = !S.hudHidden;
+    arBtn.disabled = arLoading || S.rear;
+    arBtn.title = S.rear ? "3D tracking needs the front camera" : "";
+  }
+  mirrorBtn.addEventListener("click", () => { S.mirror = !S.mirror; applyTransforms(); requestDraw(); saveSoon(); });
+  rotBtn.addEventListener("click", () => { S.rot = !S.rot; applyTransforms(); requestDraw(); saveSoon(); });
+  stencilBtn.addEventListener("click", () => { S.stencilOn = !S.stencilOn; applyTransforms(); saveSoon(); });
+  hudHide.addEventListener("click", () => { S.hudHidden = true; applyTransforms(); saveSoon(); });
+  hudShow.addEventListener("click", () => { S.hudHidden = false; applyTransforms(); saveSoon(); });
+
+  /* default stencil: simple back-of-head diagram drawn as SVG */
+  function makeStencilSVG() {
+    const band = (y, c, label) =>
+      `<path d="M70 ${y + 16} Q150 ${y - 16} 230 ${y + 16}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="9" stroke-linecap="round"/>` +
+      `<path d="M70 ${y + 16} Q150 ${y - 16} 230 ${y + 16}" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/>` +
+      `<text x="150" y="${y - 14}" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="${c}" stroke="#000" stroke-width="3" paint-order="stroke">${label}</text>`;
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400">` +
+      `<path d="M65 190C65 95 100 50 150 50C200 50 235 95 235 190C235 230 220 262 205 282L205 340L95 340L95 282C80 262 65 230 65 190Z" fill="none" stroke="#fff" stroke-width="3" stroke-opacity=".9"/>` +
+      `<ellipse cx="58" cy="205" rx="12" ry="28" fill="none" stroke="#fff" stroke-width="3" stroke-opacity=".9"/>` +
+      `<ellipse cx="242" cy="205" rx="12" ry="28" fill="none" stroke="#fff" stroke-width="3" stroke-opacity=".9"/>` +
+      `<line x1="150" y1="50" x2="150" y2="340" stroke="#fff" stroke-width="2" stroke-dasharray="6 8" stroke-opacity=".6"/>` +
+      band(235, "#ff6b6d", "#1 · 3 mm") + band(190, "#facc15", "#2 · 6 mm") + band(145, "#4ade80", "#3 · 10 mm") +
+      `</svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+  stencilImg.src = makeStencilSVG();
+
+  let stencilUrl = null;
+  loadBtn.addEventListener("click", () => stencilFile.click());
+  stencilFile.addEventListener("change", () => {
+    const file = stencilFile.files && stencilFile.files[0];
+    if (!file) return;
+    if (stencilUrl) URL.revokeObjectURL(stencilUrl);
+    stencilUrl = URL.createObjectURL(file);
+    stencilImg.src = stencilUrl;
+    S.stencilOn = true; applyTransforms(); saveSoon();
+  });
+
+  /* ================= canvas sizing ================= */
+  let W = 0, H = 0;
+  function resize() {
+    W = stage.clientWidth; H = stage.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    clampZoom(); applyZoom(); requestDraw();
+  }
+  if ("ResizeObserver" in window) new ResizeObserver(resize).observe(stage);
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", () => setTimeout(resize, 250));
+
+  /* ================= drawing ================= */
+  const COLORS = ["#ff4d4f", "#facc15", "#22c55e"];
+  let drawQueued = false;
+  function requestDraw() {
+    if (arOn) return;                     // the tracking loop redraws every frame
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(() => { drawQueued = false; render(); });
+  }
+
+  function strokePath(color, alpha, dashed) {
+    ctx.lineJoin = ctx.lineCap = "round";
+    if (dashed) {
+      ctx.setLineDash([5, 9]); ctx.globalAlpha = alpha * 0.35;
+      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.setLineDash([]);
+      ctx.globalAlpha = alpha * 0.55; ctx.strokeStyle = "#000"; ctx.lineWidth = 8; ctx.stroke();
+      ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = 4.5; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* instant 2D guide: three arched bands */
+  function draw2D(alphaScale) {
+    const headPx = Math.min(W * 0.8, H * 0.52);
+    const ppc = headPx / 15;                       // pixels per cm (head ~15 cm wide)
+    const cx = W / 2, cy = H * 0.46;
+    ctx.save();
+    ctx.translate(S.ox * W, -S.oy * H);
+    if (S.rot) { ctx.translate(W / 2, H / 2); ctx.rotate(Math.PI); ctx.translate(-W / 2, -H / 2); }
+    for (let i = 0; i < 3; i++) {
+      const h = S.base + i * S.spacing;            // cm above the ear line
+      const n = Math.sqrt(Math.max(0.05, 1 - Math.pow(h / 11.5, 2)));
+      const halfW = (headPx / 2) * S.width * n;
+      const y = cy - h * ppc;
+      const d = S.dip * ppc * S.depth * (1 - 0.18 * i);
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW, y + d);
+      ctx.quadraticCurveTo(cx, y - d, cx + halfW, y + d);
+      strokePath(COLORS[i], S.opacity * alphaScale, false);
+    }
+    ctx.restore();
+  }
+
+  /* head-tracked guide: project 3D bands through the face transform matrix */
+  const HEAD = { a: 7.6, b: 9.6, c: 11.5, zc: -4.5, yEar: 0.5 };   // cm, canonical face space
+  const CUT = 0.7;                                                 // don't draw across the face
+  const NPTS = 80;
+  const FOV = 63 * Math.PI / 180;                                  // MediaPipe's assumed vertical FOV
+
+  function drawTracked(M) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return false;
+    const f = (vh / 2) / Math.tan(FOV / 2);
+    const glStyle = M[14] < 0;                                      // camera looks down -Z (OpenGL) vs +Z
+    const cover = Math.max(W / vw, H / vh);
+    const offx = (W - vw * cover) / 2, offy = (H - vh * cover) / 2;
+
+    const th0 = Math.PI - Math.asin(CUT), sweep = Math.PI + 2 * Math.asin(CUT);
+    const a0 = HEAD.a * S.width, b0 = HEAD.b * S.depth, c0 = HEAD.c;
+
+    for (let i = 0; i < 3; i++) {
+      const h = S.base + i * S.spacing;
+      const hh = clamp(h, -c0 * 0.9, c0 * 0.92);
+      const n = Math.sqrt(1 - (hh / c0) * (hh / c0));
+      const a = a0 * n, b = b0 * n;
+      const dipI = S.dip * (1 - 0.2 * i);
+      const pts = [];
+      for (let k = 0; k <= NPTS; k++) {
+        const th = th0 + (k / NPTS) * sweep;
+        const cs = Math.cos(th), sn = Math.sin(th);
+        const x = a * cs, zr = b * sn;
+        const y = HEAD.yEar + h - dipI * (0.65 * Math.pow(Math.abs(cs), 1.5) + 0.55 * Math.max(0, -sn));
+        const z = HEAD.zc + zr;
+        // camera-space position
+        const qx = M[0] * x + M[4] * y + M[8] * z + M[12];
+        const qy = M[1] * x + M[5] * y + M[9] * z + M[13];
+        const qz = M[2] * x + M[6] * y + M[10] * z + M[14];
+        const depth = glStyle ? -qz : qz;
+        if (depth < 5) { pts.push(null); continue; }
+        // outward surface normal of the head ellipsoid, rotated into camera space
+        const nx0 = x / (a0 * a0), ny0 = (y - HEAD.yEar) / (c0 * c0), nz0 = zr / (b0 * b0);
+        const nx = M[0] * nx0 + M[4] * ny0 + M[8] * nz0;
+        const ny = M[1] * nx0 + M[5] * ny0 + M[9] * nz0;
+        const nz = M[2] * nx0 + M[6] * ny0 + M[10] * nz0;
+        const vis = -(nx * qx + ny * qy + nz * qz) > 0;
+        // project into the video frame, then into the screen
+        const vx = vw / 2 + f * qx / depth;
+        const vy = glStyle ? vh / 2 - f * qy / depth : vh / 2 + f * qy / depth;
+        let sx = offx + vx * cover, sy = offy + vy * cover;
+        if (S.mirror) sx = W - sx;
+        if (S.rot) { sx = W - sx; sy = H - sy; }
+        pts.push({ x: sx + S.ox * W, y: sy - S.oy * H, vis });
       }
-    });
-
-    stencilBtn.addEventListener("click", () => {
-      stencilOn = !stencilOn;
-      stencilImg.style.display = stencilOn ? "block" : "none";
-      stencilSliders.style.display = stencilOn ? "flex" : "none";
-      stencilBtn.classList.toggle("active", stencilOn);
-      stencilBtn.textContent = `Back Guide: ${stencilOn ? "ON" : "OFF"}`;
-    });
-
-    function syncStencil() {
-      document.getElementById("stXVal").textContent = stencilX.value;
-      document.getElementById("stYVal").textContent = stencilY.value;
-      document.getElementById("stSVal").textContent = parseFloat(stencilScale.value).toFixed(2);
-      stencilImg.style.transform =
-        `translate(${stencilX.value}%, ${stencilY.value}%) scale(${stencilScale.value})`;
+      drawRuns(pts, COLORS[i]);
     }
-    [stencilX, stencilY, stencilScale].forEach((el) => el.addEventListener("input", syncStencil));
-    syncStencil();
-
-    function syncLabelsAnd2d() {
-      const base = parseFloat(baseInput.value);
-      const spacing = parseFloat(spacingInput.value);
-      const widthX = parseFloat(widthInput.value);
-      const depthZ = parseFloat(depthInput.value);
-      const dip = parseFloat(dipInput.value);
-      const op = parseFloat(opacityInput.value);
-      overlayOffsetX = parseFloat(overlayXInput.value);
-      overlayOffsetY = parseFloat(overlayYInput.value);
-
-      document.getElementById("baseVal").textContent = base.toFixed(2);
-      document.getElementById("bandVal").textContent = spacing.toFixed(3);
-      document.getElementById("widthVal").textContent = widthX.toFixed(2);
-      document.getElementById("depthVal").textContent = depthZ.toFixed(2);
-      document.getElementById("dipVal").textContent = dip.toFixed(3);
-      document.getElementById("opVal").textContent = op.toFixed(2);
-      document.getElementById("oxVal").textContent = overlayOffsetX.toFixed(2);
-      document.getElementById("oyVal").textContent = overlayOffsetY.toFixed(2);
-
-      const basePct = 44 - (base + overlayOffsetY) * 65;
-      const gapPct = spacing * 110;
-      const tx = overlayOffsetX * 140;
-      b1.style.top = `${basePct}%`;
-      b2.style.top = `${basePct - gapPct}%`;
-      b3.style.top = `${basePct - gapPct * 2}%`;
-      [b1, b2, b3].forEach((el) => {
-        el.style.opacity = op;
-        el.style.transform = `translateX(${tx}%) scaleX(${widthX})`;
-      });
-
-      if (onThreeUpdate) onThreeUpdate();
-    }
-    [baseInput, spacingInput, widthInput, depthInput, dipInput, opacityInput, overlayXInput, overlayYInput]
-      .forEach((el) => el.addEventListener("input", syncLabelsAnd2d));
-    syncLabelsAnd2d();
-
-    resetPosBtn.addEventListener("click", () => {
-      overlayXInput.value = "0.00";
-      overlayYInput.value = "0.08";
-      stencilX.value = "0";
-      stencilY.value = "0";
-      stencilScale.value = "1.0";
-      syncLabelsAnd2d();
-      syncStencil();
-    });
-
-    const PRESETS = {
-      low:  { base: -0.05, spacing: 0.045, dip: 0.040 },
-      mid:  { base:  0.02, spacing: 0.060, dip: 0.030 },
-      high: { base:  0.08, spacing: 0.070, dip: 0.015 }
+    return true;
+  }
+  function drawRuns(pts, color) {
+    let run = [], runVis = null;
+    const flush = () => {
+      if (run.length > 1) {
+        ctx.beginPath(); ctx.moveTo(run[0].x, run[0].y);
+        for (let j = 1; j < run.length; j++) ctx.lineTo(run[j].x, run[j].y);
+        strokePath(color, S.opacity, !runVis);
+      }
+      run = [];
     };
-    document.querySelectorAll("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = PRESETS[btn.dataset.preset];
-        baseInput.value = p.base;
-        spacingInput.value = p.spacing;
-        dipInput.value = p.dip;
-        document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("active", b === btn));
-        syncLabelsAnd2d();
-      });
-    });
+    for (const p of pts) {
+      if (!p) { flush(); runVis = null; continue; }
+      if (runVis === null) runVis = p.vis;
+      if (p.vis !== runVis) { const last = run[run.length - 1]; flush(); runVis = p.vis; if (last) run = [last]; }
+      run.push(p);
+    }
+    flush();
+  }
 
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: rearMode ? { ideal: "environment" } : "user",
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-            frameRate: { ideal: 30, max: 30 }
-          },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
-        statusEl.textContent = rearMode
-          ? "Rear mode — fast 2D guide active"
-          : "Fast 2D guide active — tap Start 3D AR for tracking";
-      } catch (err) {
-        statusEl.textContent = "Camera error: " + err.message;
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    if (arOn) {
+      if (smoothM && drawTracked(smoothM)) return;
+      draw2D(0.6);                          // no face yet: keep a dimmed 2D guide on screen
+    } else {
+      draw2D(1);
+    }
+  }
+
+  /* ================= zoom + drag gestures ================= */
+  const Z = { z: 1, x: 0, y: 0 };
+  function clampZoom() {
+    Z.z = clamp(Z.z, 1, 4);
+    Z.x = clamp(Z.x, W - W * Z.z, 0);
+    Z.y = clamp(Z.y, H - H * Z.z, 0);
+  }
+  function applyZoom() {
+    viewport.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.z})`;
+  }
+  const ptrs = new Map();
+  let gesture = null;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function beginGesture() {
+    const list = [...ptrs.values()];
+    if (list.length === 1) gesture = { type: "drag", x: list[0].x, y: list[0].y };
+    else if (list.length >= 2) {
+      const [p1, p2] = list;
+      gesture = { type: "pinch", d0: dist(p1, p2) || 1, z0: Z.z, mx0: (p1.x + p2.x) / 2, my0: (p1.y + p2.y) / 2, px0: Z.x, py0: Z.y };
+    } else gesture = null;
+  }
+  stage.addEventListener("pointerdown", (e) => {
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    beginGesture();
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!ptrs.has(e.pointerId) || !gesture) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gesture.type === "drag") {
+      const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+      gesture.x = e.clientX; gesture.y = e.clientY;
+      setSetting("ox", S.ox + dx / (W * Z.z));
+      setSetting("oy", S.oy - dy / (H * Z.z));
+      requestDraw(); saveSoon();
+    } else {
+      const [p1, p2] = [...ptrs.values()];
+      const nz = clamp(gesture.z0 * dist(p1, p2) / gesture.d0, 1, 4);
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const cxp = (gesture.mx0 - gesture.px0) / gesture.z0, cyp = (gesture.my0 - gesture.py0) / gesture.z0;
+      Z.z = nz; Z.x = mx - cxp * nz; Z.y = my - cyp * nz;
+      clampZoom(); applyZoom();
+      if (!arOn) setStatus(`Zoom ${Z.z.toFixed(1)}×`);
+    }
+  });
+  const endPtr = (e) => { ptrs.delete(e.pointerId); beginGesture(); };
+  stage.addEventListener("pointerup", endPtr);
+  stage.addEventListener("pointercancel", endPtr);
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const nz = clamp(Z.z * Math.exp(-e.deltaY * 0.0015), 1, 4);
+    const cxp = (e.clientX - Z.x) / Z.z, cyp = (e.clientY - Z.y) / Z.z;
+    Z.z = nz; Z.x = e.clientX - cxp * nz; Z.y = e.clientY - cyp * nz;
+    clampZoom(); applyZoom();
+  }, { passive: false });
+
+  resetBtn.addEventListener("click", () => {
+    setSetting("ox", 0); setSetting("oy", 0); setSetting("sx", 0); setSetting("sy", 0); setSetting("ss", 1);
+    Z.z = 1; Z.x = 0; Z.y = 0; applyZoom(); applyTransforms();
+    requestDraw(); saveSoon();
+  });
+
+  /* ================= camera ================= */
+  let stream = null;
+  function stopCamera() {
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    video.srcObject = null;
+  }
+  async function startCamera() {
+    stopCamera();
+    retryBtn.hidden = true;
+    setStatus("Starting camera…");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus("Camera needs a secure (https) page and a browser that supports it.", { error: true });
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: S.rear ? { ideal: "environment" } : "user",
+          width: { ideal: 1280 }, height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 30 }
+        },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      setStatus(S.rear
+        ? "Rear camera · 2D guide ready"
+        : (arOn ? "3D tracking · look at the camera" : "2D guide ready · tap Start 3D AR to track your head"));
+      requestDraw();
+    } catch (err) {
+      const name = err && err.name;
+      const msg = (name === "NotAllowedError" || name === "SecurityError")
+        ? "Camera is blocked. Allow camera access for this site in Chrome, then retry."
+        : (name === "NotFoundError" || name === "OverconstrainedError")
+          ? "No matching camera found. Try the other camera."
+          : "Camera error: " + ((err && err.message) || name || "unknown");
+      setStatus(msg, { error: true, retry: true });
+    }
+  }
+  retryBtn.addEventListener("click", startCamera);
+  video.addEventListener("loadedmetadata", requestDraw);
+  video.addEventListener("resize", requestDraw);
+
+  camBtn.addEventListener("click", () => {
+    S.rear = !S.rear;
+    S.mirror = !S.rear;                    // selfie view mirrors, rear view doesn't
+    if (S.rear && arOn) stopTracking();
+    applyTransforms(); saveSoon();
+    startCamera();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    const live = stream && stream.getVideoTracks().some((t) => t.readyState === "live");
+    if (!live) startCamera();
+    if (arOn && !rafId) rafId = requestAnimationFrame(tick);
+  });
+
+  /* ================= optional head tracking (MediaPipe) ================= */
+  const CDN_PKG = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+  const CDN_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+  let assetsPromise = null;
+  function resolveAssets() {
+    // Prefer files hosted in this repo (./vendor/...). Fall back to the CDNs if they aren't there.
+    if (!assetsPromise) assetsPromise = (async () => {
+      const abs = (p) => new URL(p, location.href).href;
+      const local = { pkg: abs("./vendor/mediapipe"), model: abs("./vendor/face_landmarker.task"), local: true };
+      const ok = async (u) => { try { return (await fetch(u, { method: "HEAD" })).ok; } catch (_) { return false; } };
+      const [a, b, c] = await Promise.all([
+        ok(local.pkg + "/vision_bundle.mjs"), ok(local.pkg + "/wasm/vision_wasm_internal.wasm"), ok(local.model)
+      ]);
+      return (a && b && c) ? local : { pkg: CDN_PKG, model: CDN_MODEL, local: false };
+    })();
+    return assetsPromise;
+  }
+
+  let visionPromise = null;
+  function loadVisionModule() {
+    if (!visionPromise) visionPromise = resolveAssets().then(async (A) => {
+      const mod = await import(A.pkg + "/vision_bundle.mjs");
+      return { mod, A };
+    }).catch((e) => { visionPromise = null; throw e; });
+    return visionPromise;
+  }
+
+  let landmarker = null, landmarkerPromise = null, delegateUsed = "GPU";
+  async function createLandmarker(delegate) {
+    const { mod, A } = await loadVisionModule();
+    const fileset = await mod.FilesetResolver.forVisionTasks(A.pkg + "/wasm");
+    return mod.FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: A.model, delegate },
+      outputFacialTransformationMatrixes: true,
+      runningMode: "VIDEO",
+      numFaces: 1
+    });
+  }
+  function loadLandmarker() {
+    if (landmarker) return Promise.resolve(landmarker);
+    if (!landmarkerPromise) landmarkerPromise = (async () => {
+      try { landmarker = await createLandmarker("GPU"); delegateUsed = "GPU"; }
+      catch (_) { landmarker = await createLandmarker("CPU"); delegateUsed = "CPU"; }
+      return landmarker;
+    })().catch((e) => { landmarkerPromise = null; throw e; });
+    return landmarkerPromise;
+  }
+
+  // Warm the downloads while the person is still framing with the 2D guide.
+  function warmUp() {
+    const c = navigator.connection;
+    if (c && (c.saveData || c.type === "cellular" || /(^|-)2g$/.test(c.effectiveType || ""))) return;  // don't burn mobile data unasked
+    resolveAssets().then(async (A) => {
+      loadVisionModule().catch(() => {});
+      await fetch(A.pkg + "/wasm/vision_wasm_internal.wasm").then((r) => r.blob()).catch(() => {});
+      await fetch(A.model).then((r) => r.blob()).catch(() => {});
+    }).catch(() => {});
+  }
+
+  let arOn = false, arLoading = false, rafId = 0, lastVT = -1;
+  let smoothM = null, lastSeen = 0, faceState = "";
+  let detectErrors = 0;
+
+  function setArButton() {
+    arBtn.textContent = arLoading ? "Loading 3D…" : (arOn ? "Stop 3D AR" : "Start 3D AR");
+    arBtn.setAttribute("aria-pressed", String(arOn));
+    arBtn.disabled = arLoading || S.rear;
+  }
+
+  async function startTracking() {
+    if (arOn || arLoading || S.rear) return;
+    arLoading = true; setArButton();
+    setStatus("Loading 3D tracker… (first time can take a moment)");
+    try {
+      await loadLandmarker();
+      arOn = true; arLoading = false; detectErrors = 0; smoothM = null; faceState = ""; lastVT = -1;
+      setArButton();
+      setStatus("3D tracking · look at the camera");
+      rafId = requestAnimationFrame(tick);
+    } catch (err) {
+      arLoading = false; arOn = false; setArButton();
+      setStatus("3D tracking couldn't load (" + ((err && err.message) || "network error") + "). The 2D guide still works.", { error: true });
+      requestDraw();
+    }
+  }
+  function stopTracking() {
+    arOn = false; arLoading = false;
+    cancelAnimationFrame(rafId); rafId = 0; smoothM = null;
+    setArButton();
+    if (!S.rear) setStatus("2D guide ready · tap Start 3D AR to track your head");
+    requestDraw();
+  }
+  arBtn.addEventListener("click", () => (arOn ? stopTracking() : startTracking()));
+
+  async function fallbackToCpu() {
+    if (delegateUsed === "CPU") return false;
+    try { landmarker = null; landmarkerPromise = null; landmarker = await createLandmarker("CPU"); delegateUsed = "CPU"; return true; }
+    catch (_) { return false; }
+  }
+
+  function tick() {
+    rafId = 0;
+    if (!arOn || document.hidden) return;
+    rafId = requestAnimationFrame(tick);
+    if (landmarker && video.readyState >= 2 && video.videoWidth && video.currentTime !== lastVT) {
+      lastVT = video.currentTime;
+      let res = null;
+      try { res = landmarker.detectForVideo(video, performance.now()); detectErrors = 0; }
+      catch (_) {
+        if (++detectErrors === 3) {
+          const lm = landmarker; landmarker = null;
+          fallbackToCpu().then((okCpu) => { if (!okCpu) { landmarker = lm; setStatus("Tracking stopped working on this device. Use the 2D guide.", { error: true }); } });
+        }
+      }
+      const mats = res && res.facialTransformationMatrixes;
+      const now = performance.now();
+      if (mats && mats.length && mats[0].data) {
+        const d = mats[0].data;
+        if (!smoothM) smoothM = Float32Array.from(d);
+        else for (let i = 0; i < 16; i++) smoothM[i] += (d[i] - smoothM[i]) * 0.55;
+        lastSeen = now;
+        if (faceState !== "ok") { faceState = "ok"; setStatus("3D tracking active"); }
+      } else if (now - lastSeen > 500) {
+        smoothM = null;
+        if (faceState !== "lost") { faceState = "lost"; setStatus("Looking for your face… keep it in view and well lit"); }
       }
     }
+    render();
+  }
 
-    async function start3dAr() {
-      if (arStarted || rearMode) return;
-      arStarted = true;
-      startArBtn.disabled = true;
-      startArBtn.textContent = "Loading 3D…";
-      statusEl.textContent = "Loading Three.js & MediaPipe…";
+  /* ================= boot ================= */
+  applyTransforms();
+  syncPresetButtons();
+  setArButton();
+  resize();                                  // draws the 2D guide immediately
+  applyZoom();
+  startCamera().then(() => {
+    if (!S.rear) (window.requestIdleCallback || ((fn) => setTimeout(fn, 1500)))(warmUp);
+  });
 
-      try {
-        const [THREE, visionMod] = await Promise.all([
-          import("https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"),
-          import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14")
-        ]);
-        const { FaceLandmarker, FilesetResolver } = visionMod;
-
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "high-performance" });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-        renderer.setSize(window.innerWidth, window.innerHeight);
-
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 10);
-        camera.position.set(0, 0, 1);
-
-        const headGroup = new THREE.Group();
-        scene.add(headGroup);
-
-        const domeGeo = new THREE.SphereGeometry(0.145, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.65);
-        const domeMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, wireframe: true, transparent: true, opacity: 0.14 });
-        const dome = new THREE.Mesh(domeGeo, domeMat);
-        dome.position.set(0, 0.03, -0.02);
-        headGroup.add(dome);
-
-        function buildDipBand(color, yOffset, dipAmount, opacity) {
-          const pts = [];
-          const segments = 36;
-          const radius = 0.148;
-          for (let i = 0; i < segments; i++) {
-            const theta = (i / segments) * Math.PI * 2;
-            const x = Math.cos(theta) * radius;
-            const z = Math.sin(theta) * radius;
-            const earFactor = Math.pow(Math.abs(Math.cos(theta)), 1.5);
-            const napeFactor = Math.max(0, -Math.sin(theta));
-            const y = yOffset - dipAmount * (0.65 * earFactor + 0.55 * napeFactor);
-            pts.push(new THREE.Vector3(x, y, z));
-          }
-          const curve = new THREE.CatmullRomCurve3(pts, true);
-          const geo = new THREE.TubeGeometry(curve, 44, 0.0042, 6, true);
-          const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
-          return new THREE.Mesh(geo, mat);
-        }
-
-        let bands = [];
-        let geoRaf = 0;
-        function rebuildThree() {
-          const base = parseFloat(baseInput.value);
-          const spacing = parseFloat(spacingInput.value);
-          const widthX = parseFloat(widthInput.value);
-          const depthZ = parseFloat(depthInput.value);
-          const dip = parseFloat(dipInput.value);
-          const op = parseFloat(opacityInput.value);
-
-          bands.forEach((m) => { headGroup.remove(m); m.geometry.dispose(); m.material.dispose(); });
-          bands = [
-            buildDipBand(0xff6b6b, base, dip, op),
-            buildDipBand(0xfde047, base + spacing, dip * 0.8, op),
-            buildDipBand(0x4ade80, base + spacing * 2, dip * 0.6, op)
-          ];
-          headGroup.add(...bands);
-          dome.scale.set(widthX, 1.0, depthZ);
-          bands.forEach((b) => b.scale.set(widthX, 1.0, depthZ));
-        }
-
-        onThreeUpdate = () => {
-          if (geoRaf) return;
-          geoRaf = requestAnimationFrame(() => { geoRaf = 0; rebuildThree(); });
-        };
-        rebuildThree();
-
-        window.addEventListener("resize", () => {
-          camera.aspect = window.innerWidth / window.innerHeight;
-          camera.updateProjectionMatrix();
-          renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
-        let faceLandmarker;
-        try {
-          faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-              delegate: "GPU"
-            },
-            outputFacialTransformationMatrixes: true,
-            runningMode: "VIDEO",
-            numFaces: 1
-          });
-        } catch {
-          faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-              delegate: "CPU"
-            
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
